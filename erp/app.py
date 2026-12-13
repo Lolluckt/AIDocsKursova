@@ -5,6 +5,7 @@
   AIDOCS_ADAPTER  — шлях до LoRA-адаптера (за замовч. models/lora_r16_n1200)
   AIDOCS_ENGINE   — vlm (за замовч.) | baseline (без GPU)
   DATABASE_URL    — рядок підключення SQLAlchemy (PostgreSQL / SQLite)
+  AIDOCS_PRELOAD  — 1: завантажити модель одразу під час старту сервера
 """
 import datetime as dt
 import io
@@ -46,6 +47,14 @@ def engine():
                 adapter = os.environ.get("AIDOCS_ADAPTER", str(ROOT / "models" / "lora_r16_n1200"))
                 _engine = VLMExtractor(adapter=adapter if os.path.isdir(adapter) else None)
         return _engine
+
+
+def model_ready():
+    return _engine is not None
+
+
+if os.environ.get("AIDOCS_PRELOAD") == "1":
+    threading.Thread(target=engine, daemon=True).start()
 
 
 def recognize(img: Image.Image):
@@ -93,6 +102,11 @@ def doc_to_dict(d: Document):
 @app.get("/", response_class=HTMLResponse)
 def index():
     return FileResponse(ROOT / "erp" / "static" / "index.html")
+
+
+@app.get("/api/status")
+def status():
+    return {"model_ready": model_ready(), "engine": os.environ.get("AIDOCS_ENGINE", "vlm")}
 
 
 @app.post("/api/robot/check")

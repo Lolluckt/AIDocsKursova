@@ -31,7 +31,8 @@
 </style>
 </head>
 <body>
-<header><h1>Міні-ERP</h1><span>модуль AI Docs · інтелектуальний робот для опрацювання паперових документів</span></header>
+<header><h1>Міні-ERP</h1><span>модуль AI Docs · інтелектуальний робот для опрацювання паперових документів</span>
+  <span id="model" style="margin-left:auto"></span></header>
 <main>
   <section class="card">
     <h2>Робот: зйомка документа</h2>
@@ -136,6 +137,14 @@ async function openDoc(id) { show(await (await fetch(`/api/documents/${id}`)).js
 $("#camBtn").onclick = startCam; $("#shotBtn").onclick = async () => recognize(await frameBlob());
 $("#autoBtn").onclick = toggleAuto; $("#file").onchange = e => e.target.files[0] && recognize(e.target.files[0]);
 loadList();
+async function modelStatus() {
+  try {
+    const s = await (await fetch("/api/status")).json();
+    $("#model").innerHTML = s.model_ready ? '<span class="chip ok">модель готова</span>' : '<span class="chip warn">модель завантажується…</span>';
+    if (!s.model_ready) setTimeout(modelStatus, 3000);
+  } catch (e) { setTimeout(modelStatus, 3000); }
+}
+modelStatus();
 const qd = new URLSearchParams(location.search).get("doc"); if (qd) openDoc(qd);
 </script>
 </body>
