@@ -38,7 +38,7 @@ def find_document(rgb: np.ndarray):
     """Повертає 4 кути аркуша (TL, TR, BR, BL) у координатах зображення або None."""
     h, w = rgb.shape[:2]
     scale = 800 / max(h, w)
-    small = cv2.resize(rgb, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
+    small = cv2.resize(rgb, (max(1, int(w * scale)), max(1, int(h * scale))), interpolation=cv2.INTER_AREA)
     gray = cv2.cvtColor(small, cv2.COLOR_RGB2GRAY)
     hsv = cv2.cvtColor(small, cv2.COLOR_RGB2HSV)
     # папір: світлий і мало насичений
@@ -97,7 +97,7 @@ def frame_quality(img: Image.Image, min_area=0.25, min_sharp=60.0) -> FrameQuali
     """Оцінка кадру для автоматичного «спуску затвора» робота."""
     rgb = np.asarray(img.convert("RGB"))
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-    sharp = float(cv2.Laplacian(cv2.resize(gray, (800, int(800 * gray.shape[0] / gray.shape[1]))), cv2.CV_64F).var())
+    sharp = float(cv2.Laplacian(cv2.resize(gray, (800, max(1, int(800 * gray.shape[0] / gray.shape[1])))), cv2.CV_64F).var())
     bright = float(gray.mean())
     quad = find_document(rgb)
     if quad is None:

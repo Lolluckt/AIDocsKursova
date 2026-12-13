@@ -1,12 +1,14 @@
 """Низькорівневий рендерер сторінки документа (А4, 150 dpi) на основі Pillow:
 текст із перенесенням, таблиці, печатки, підписи."""
 import math
+import os
 import random
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-FONT_DIR = Path("C:/Windows/Fonts")
+# шрифти Windows (Arial, Times New Roman, Calibri, ...); на Linux — шлях до встановлених MS core fonts
+FONT_DIR = Path(os.environ.get("AIDOCS_FONT_DIR", "C:/Windows/Fonts"))
 FAMILIES = {
     "arial": ("arial.ttf", "arialbd.ttf"),
     "times": ("times.ttf", "timesbd.ttf"),

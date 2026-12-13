@@ -53,11 +53,13 @@
 </main>
 <script>
 const $ = s => document.querySelector(s);
+// усе, що прийшло від моделі, вставляємо лише після екранування (текст документа ≠ HTML)
+const esc = x => x == null ? "" : String(x).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt = x => x == null ? "—" : Number(x).toLocaleString("uk-UA", {minimumFractionDigits:2, maximumFractionDigits:2});
 const FLAG_NAMES = { "supplier.edrpou":"ЄДРПОУ постачальника", "buyer.edrpou":"ЄДРПОУ покупця", "supplier.iban":"IBAN",
   "items":"позиції", "total":"підсумки", "vat":"ПДВ", "date":"дата", "number":"номер", "doc_type":"тип",
   "supplier.new_counterparty":"новий контрагент (постачальник)", "buyer.new_counterparty":"новий контрагент (покупець)" };
-let stream = null, autoTimer = null, busy = false;
+let stream = null, autoTimer = null, busy = false, checking = false;
 
 async function startCam() {
   try {
@@ -86,11 +88,15 @@ async function recognize(blob) {
 // Автозйомка: робот перевіряє кадри і фотографує, коли документ стабільно в кадрі й різкий
 let okCount = 0;
 async function autoLoop() {
-  if (busy) return;
-  const q = await post("/api/robot/check", await frameBlob());
-  okCount = q.ready ? okCount + 1 : 0;
-  $("#status").textContent = `Робот: ${q.reason} · площа ${(q.area_ratio*100).toFixed(0)}% · різкість ${q.sharpness} · стабільних кадрів ${okCount}/3`;
-  if (okCount >= 3) { okCount = 0; toggleAuto(); recognize(await frameBlob()); }
+  if (busy || checking) return;
+  checking = true;
+  try {
+    const q = await post("/api/robot/check", await frameBlob());
+    okCount = q.ready ? okCount + 1 : 0;
+    $("#status").textContent = `Робот: ${q.reason} · площа ${(q.area_ratio*100).toFixed(0)}% · різкість ${q.sharpness} · стабільних кадрів ${okCount}/3`;
+    if (okCount >= 3 && autoTimer) { okCount = 0; toggleAuto(); await recognize(await frameBlob()); }
+  } catch (e) { $("#status").textContent = "Робот: помилка перевірки кадру — " + e.message; }
+  finally { checking = false; }
 }
 function toggleAuto() {
   if (autoTimer) { clearInterval(autoTimer); autoTimer = null; $("#autoBtn").textContent = "Автозйомка"; }
@@ -99,29 +105,30 @@ function toggleAuto() {
 function show(d) {
   const flags = new Set(d.review_flags || []);
   const cls = k => [...flags].some(f => f.startsWith(k)) ? "flag" : "";
-  const chips = (d.review_flags||[]).map(f => `<span class="chip warn">${FLAG_NAMES[f]||f}</span>`).join("") || '<span class="chip ok">перевірку пройдено</span>';
-  const rows = d.items.map(i => `<tr><td>${i.line}</td><td>${i.name}</td><td class="num">${i.qty ?? "—"}</td><td>${i.unit ?? ""}</td><td class="num">${fmt(i.price)}</td><td class="num">${fmt(i.amount)}</td></tr>`).join("");
+  const chips = (d.review_flags||[]).map(f => `<span class="chip warn">${esc(FLAG_NAMES[f]||f)}</span>`).join("") || '<span class="chip ok">перевірку пройдено</span>';
+  const rows = d.items.map(i => `<tr><td>${esc(i.line)}</td><td>${esc(i.name)}</td><td class="num">${esc(i.qty ?? "—")}</td><td>${esc(i.unit)}</td><td class="num">${fmt(i.price)}</td><td class="num">${fmt(i.amount)}</td></tr>`).join("");
   $("#detail").innerHTML = `
-    <h2>Чернетка документа #${d.id} <span class="chip ${d.status==="posted"?"ok":"draft"}">${d.status==="posted"?"проведено":"чернетка"}</span></h2>
+    <h2>Чернетка документа #${esc(d.id)} <span class="chip ${d.status==="posted"?"ok":"draft"}">${d.status==="posted"?"проведено":"чернетка"}</span></h2>
     <div class="row">${chips}</div>
     <div style="display:grid;grid-template-columns:1fr 260px;gap:14px">
       <div class="kv">
-        <div>Тип</div><div class="${cls("doc_type")}">${d.doc_type_name}</div>
-        <div>Номер / дата</div><div class="${cls("number")} ${cls("date")}">№ ${d.number ?? "—"} від ${d.date ?? "—"}</div>
-        <div>Постачальник</div><div class="${cls("supplier")}">${d.supplier ? `${d.supplier.name}<br>ЄДРПОУ ${d.supplier.edrpou}<br>${d.supplier.iban ?? ""}` : "—"}</div>
-        <div>Покупець</div><div class="${cls("buyer")}">${d.buyer ? `${d.buyer.name}<br>ЄДРПОУ ${d.buyer.edrpou}` : "—"}</div>
+        <div>Тип</div><div class="${cls("doc_type")}">${esc(d.doc_type_name)}</div>
+        <div>Номер / дата</div><div class="${cls("number")} ${cls("date")}">№ ${esc(d.number ?? "—")} від ${esc(d.date ?? "—")}</div>
+        <div>Постачальник</div><div class="${cls("supplier")}">${d.supplier ? `${esc(d.supplier.name)}<br>ЄДРПОУ ${esc(d.supplier.edrpou)}<br>${esc(d.supplier.iban)}` : "—"}</div>
+        <div>Покупець</div><div class="${cls("buyer")}">${d.buyer ? `${esc(d.buyer.name)}<br>ЄДРПОУ ${esc(d.buyer.edrpou)}` : "—"}</div>
         <div>Без ПДВ / ПДВ</div><div class="${cls("total")} ${cls("vat")}">${fmt(d.total_without_vat)} / ${fmt(d.vat)}</div>
         <div>Всього</div><div class="${cls("total")}"><b>${fmt(d.total)}</b> грн</div>
       </div>
-      <div>${d.image ? `<img id="docimg" src="${d.image}">` : ""}</div>
+      <div>${d.image ? `<img id="docimg" src="${esc(d.image)}">` : ""}</div>
     </div>
     ${rows ? `<table style="margin-top:12px"><thead><tr><th>№</th><th>Найменування</th><th class="num">К-сть</th><th>Од.</th><th class="num">Ціна</th><th class="num">Сума</th></tr></thead><tbody class="${cls("items")}">${rows}</tbody></table>` : ""}
     <div class="row" style="margin-top:14px">
-      ${d.status !== "posted" ? `<button class="sec" onclick="confirmFlags(${d.id})">Поля перевірено</button><button onclick="postDoc(${d.id})">Провести</button>` : ""}
+      ${d.status !== "posted" ? `<button class="sec" onclick="confirmFlags(${Number(d.id)})">Поля перевірено</button><button onclick="postDoc(${Number(d.id)})">Провести</button>` : ""}
     </div>`;
 }
 async function confirmFlags(id) {
   const r = await fetch(`/api/documents/${id}`, {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify({clear_flags:true})});
+  if (!r.ok) { $("#status").textContent = (await r.json()).detail; return; }
   show(await r.json()); loadList();
 }
 async function postDoc(id) {
@@ -131,16 +138,21 @@ async function postDoc(id) {
 }
 async function loadList() {
   const docs = await (await fetch("/api/documents")).json();
-  $("#list").innerHTML = docs.map(d => `<tr onclick="openDoc(${d.id})"><td>${d.id}</td><td>${d.doc_type_name}</td><td>${d.number ?? "—"}</td><td class="num">${fmt(d.total)}</td><td>${d.status==="posted"?"✔":(d.review_flags.length?"⚠":"·")}</td></tr>`).join("");
+  $("#list").innerHTML = docs.map(d => `<tr onclick="openDoc(${Number(d.id)})"><td>${esc(d.id)}</td><td>${esc(d.doc_type_name)}</td><td>${esc(d.number ?? "—")}</td><td class="num">${fmt(d.total)}</td><td>${d.status==="posted"?"✔":(d.review_flags.length?"⚠":"·")}</td></tr>`).join("");
 }
-async function openDoc(id) { show(await (await fetch(`/api/documents/${id}`)).json()); }
+async function openDoc(id) {
+  const r = await fetch(`/api/documents/${encodeURIComponent(id)}`);
+  if (r.ok) show(await r.json());
+}
 $("#camBtn").onclick = startCam; $("#shotBtn").onclick = async () => recognize(await frameBlob());
 $("#autoBtn").onclick = toggleAuto; $("#file").onchange = e => e.target.files[0] && recognize(e.target.files[0]);
 loadList();
 async function modelStatus() {
   try {
     const s = await (await fetch("/api/status")).json();
-    $("#model").innerHTML = s.model_ready ? '<span class="chip ok">модель готова</span>' : '<span class="chip warn">модель завантажується…</span>';
+    if (s.model_ready) $("#model").innerHTML = '<span class="chip ok">модель готова</span>';
+    else if (s.preload) $("#model").innerHTML = '<span class="chip warn">модель завантажується…</span>';
+    else $("#model").innerHTML = '<span class="chip draft">модель завантажиться під час першого розпізнавання</span>';
     if (!s.model_ready) setTimeout(modelStatus, 3000);
   } catch (e) { setTimeout(modelStatus, 3000); }
 }

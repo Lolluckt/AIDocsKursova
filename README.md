@@ -70,3 +70,6 @@ winget install UB-Mannheim.TesseractOCR
 .venv\Scripts\python -m aidocs.generator.build_dataset        # train 1200 / val 100 / test 150 / test_seen 75
 .venv\Scripts\python -m aidocs.train_lora --rank 16 --epochs 1 --out models/lora_r16_n1200
 ```
+
+Генератор використовує шрифти Windows (Arial, Times New Roman, Calibri, Georgia, Cambria та ін.);
+на Linux вкажіть каталог зі шрифтами через `AIDOCS_FONT_DIR`. Навчання: ~75 хв на RTX 5060 Ti 16 ГБ.

@@ -1,6 +1,7 @@
 """Метрики якості: тип документа (Accuracy, macro-F1), поля реквізитів (точність, P/R/F1),
 позиції таблиці (F1), частка документів без ручних правок."""
 import difflib
+import math
 import re
 from collections import defaultdict
 
@@ -14,21 +15,25 @@ QUOTES = "«»\"“”„'’`"
 def to_float(x):
     if x is None:
         return None
+    if isinstance(x, bool):
+        return None
     if isinstance(x, (int, float)):
-        return float(x)
+        return float(x) if math.isfinite(x) else None
     s = re.sub(r"[^\d,.\-]", "", str(x).replace(" ", ""))
     if not s:
         return None
-    if "," in s and "." in s:
-        s = s.replace(",", "")
+    if "," in s and "." in s:   # 1,234.50 або 1.234,50: десятковий — той, що останній
+        dec = "," if s.rfind(",") > s.rfind(".") else "."
+        s = s.replace("." if dec == "," else ",", "").replace(",", ".")
     s = s.replace(",", ".")
     if s.count(".") > 1:
         head, tail = s.rsplit(".", 1)
         s = head.replace(".", "") + "." + tail
     try:
-        return float(s)
+        v = float(s)
     except ValueError:
         return None
+    return v if math.isfinite(v) else None
 
 
 def norm_text(x):

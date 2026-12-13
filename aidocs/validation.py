@@ -51,7 +51,16 @@ def coerce(doc):
             for k in base[side]:
                 base[side][k] = v.get(k)
     its = doc.get("items") or []
-    base["items"] = [i for i in its if isinstance(i, dict)] if isinstance(its, list) else []
+    base["items"] = []
+    for i in (its if isinstance(its, list) else []):
+        if isinstance(i, dict):
+            base["items"].append({
+                "name": None if i.get("name") is None else str(i.get("name")).strip(),
+                "qty": to_float(i.get("qty")),
+                "unit": None if i.get("unit") is None else str(i.get("unit")).strip(),
+                "price": to_float(i.get("price")),
+                "amount": to_float(i.get("amount")),
+            })
     for k in ("total_without_vat", "vat", "total"):
         base[k] = to_float(doc.get(k))
     if base["number"] is not None:

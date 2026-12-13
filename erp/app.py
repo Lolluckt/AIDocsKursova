@@ -17,12 +17,13 @@ import uuid
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from PIL import Image
+from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel
 
 from aidocs import ROOT
 from aidocs.robot import frame_quality, rectify
 from aidocs.schema import DOC_TYPES
+from aidocs.requisites import valid_iban
 from aidocs.validation import coerce, review_flags
 from erp.db import Counterparty, Document, DocumentItem, Session, init_db
 
@@ -63,25 +64,44 @@ def recognize(img: Image.Image):
         from aidocs import baseline
         p = UPLOADS / f"tmp_{uuid.uuid4().hex}.png"
         img.save(p)
-        doc, info = baseline.run(p, rectify_doc=False)
-        p.unlink(missing_ok=True)
+        try:
+            doc, info = baseline.run(p, rectify_doc=False)
+        finally:
+            p.unlink(missing_ok=True)
         return coerce(doc), {"latency": info["latency"], "review_flags": review_flags(coerce(doc))}
     with _lock:
         doc, info = eng.run_batch([img], validate_and_repair=True)[0]
     return doc, info
 
 
+def clip(v, n):
+    return None if v is None else str(v)[:n]
+
+
+def read_image(raw: bytes) -> Image.Image:
+    try:
+        img = Image.open(io.BytesIO(raw))
+        return ImageOps.exif_transpose(img).convert("RGB")   # фото з телефона: врахувати орієнтацію EXIF
+    except (UnidentifiedImageError, OSError, ValueError):
+        raise HTTPException(400, "файл не є зображенням")
+
+
 def upsert_counterparty(s, data, flags, key):
     code = (data or {}).get("edrpou")
     if not code:
         return None
+    if not (8 <= len(code) <= 10):          # не схоже на ЄДРПОУ/РНОКПП — у довідник не заносимо
+        flags.append(f"{key}.edrpou")
+        return None
+    iban = data.get("iban")
+    iban = iban if iban and valid_iban(iban) else None
     cp = s.query(Counterparty).filter_by(edrpou=code).one_or_none()
     if cp is None:
-        cp = Counterparty(name=data.get("name") or "?", edrpou=code, iban=data.get("iban"), created_by_ai=1)
+        cp = Counterparty(name=clip(data.get("name") or "?", 300), edrpou=code, iban=iban, created_by_ai=1)
         s.add(cp)
         s.flush()
         flags.append(f"{key}.new_counterparty")
-    elif data.get("iban") and cp.iban and cp.iban != data.get("iban"):
+    elif iban and cp.iban and cp.iban != iban:
         flags.append(f"{key}.iban_differs_from_directory")
     return cp.id
 
@@ -106,20 +126,19 @@ def index():
 
 @app.get("/api/status")
 def status():
-    return {"model_ready": model_ready(), "engine": os.environ.get("AIDOCS_ENGINE", "vlm")}
+    return {"model_ready": model_ready(), "preload": os.environ.get("AIDOCS_PRELOAD") == "1",
+            "engine": os.environ.get("AIDOCS_ENGINE", "vlm")}
 
 
 @app.post("/api/robot/check")
-async def robot_check(file: UploadFile = File(...)):
+def robot_check(file: UploadFile = File(...)):
     """Оцінка кадру роботом: чи знайдено документ, чи достатня різкість."""
-    img = Image.open(io.BytesIO(await file.read()))
-    return frame_quality(img).__dict__
+    return frame_quality(read_image(file.file.read())).__dict__
 
 
 @app.post("/api/aidocs/recognize")
-async def aidocs_recognize(file: UploadFile = File(...)):
-    raw = await file.read()
-    img = Image.open(io.BytesIO(raw)).convert("RGB")
+def aidocs_recognize(file: UploadFile = File(...)):
+    img = read_image(file.file.read())
     q = frame_quality(img)
     img, found = rectify(img)
     name = f"{dt.datetime.now():%Y%m%d_%H%M%S}_{uuid.uuid4().hex[:6]}.jpg"
@@ -129,7 +148,7 @@ async def aidocs_recognize(file: UploadFile = File(...)):
     latency = time.perf_counter() - t0
     flags = list(info.get("review_flags", []))
     with Session() as s:
-        d = Document(doc_type=doc["doc_type"], number=doc["number"], total_without_vat=doc["total_without_vat"],
+        d = Document(doc_type=clip(doc["doc_type"], 32), number=clip(doc["number"], 64), total_without_vat=doc["total_without_vat"],
                      vat=doc["vat"], total=doc["total"], image_path=name, ai_json=doc, ai_latency_s=latency)
         try:
             d.date = dt.date.fromisoformat(str(doc["date"])[:10])
@@ -138,7 +157,7 @@ async def aidocs_recognize(file: UploadFile = File(...)):
         d.supplier_id = upsert_counterparty(s, doc["supplier"], flags, "supplier")
         d.buyer_id = upsert_counterparty(s, doc["buyer"], flags, "buyer")
         for k, it in enumerate(doc["items"], 1):
-            d.items.append(DocumentItem(line=k, name=str(it.get("name")), qty=it.get("qty"), unit=it.get("unit"),
+            d.items.append(DocumentItem(line=k, name=clip(it.get("name") or "", 300), qty=it.get("qty"), unit=clip(it.get("unit"), 32),
                                         price=it.get("price"), amount=it.get("amount")))
         d.review_flags = sorted(set(flags))
         s.add(d)
@@ -179,14 +198,21 @@ class DocPatch(BaseModel):
 def update_doc(doc_id: int, p: DocPatch):
     with Session() as s:
         d = s.get(Document, doc_id)
-        if not d or d.status == "posted":
-            raise HTTPException(400, "документ не знайдено або вже проведено")
+        if not d:
+            raise HTTPException(404, "документ не знайдено")
+        if d.status == "posted":
+            raise HTTPException(409, "документ уже проведено")
+        if p.doc_type is not None and p.doc_type not in DOC_TYPES:
+            raise HTTPException(400, "невідомий тип документа")
         for k in ("doc_type", "number", "total_without_vat", "vat", "total"):
             v = getattr(p, k)
             if v is not None:
-                setattr(d, k, v)
+                setattr(d, k, clip(v, 64) if isinstance(v, str) else v)
         if p.date:
-            d.date = dt.date.fromisoformat(p.date)
+            try:
+                d.date = dt.date.fromisoformat(p.date)
+            except ValueError:
+                raise HTTPException(400, "дата має бути у форматі YYYY-MM-DD")
         if p.clear_flags:
             d.review_flags = []
         s.commit()

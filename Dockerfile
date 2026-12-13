@@ -15,7 +15,7 @@ WORKDIR /app
 # PyTorch під CUDA 13.0 (RTX 50xx), далі решта залежностей
 COPY requirements.txt .
 RUN pip install torch==2.14.1 torchvision --index-url https://download.pytorch.org/whl/cu130 \
-    && pip install -r requirements.txt "psycopg[binary]"
+    && pip install -r requirements.txt
 
 COPY aidocs ./aidocs
 COPY erp ./erp
