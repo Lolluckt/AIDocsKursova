@@ -1,0 +1,20 @@
+# середовище
+.venv/
+__pycache__/
+*.pyc
+
+# у репозиторії лише код ядра (aidocs/) і застосунку (erp/)
+models/
+data/
+results/
+report/
+experiments/
+logs/
+
+# робочі файли ERP
+erp/*.db
+erp/uploads/
+erp/data/
+
+# тимчасові файли Word
+~$*

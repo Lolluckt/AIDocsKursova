@@ -1,0 +1,21 @@
+# Python 3.14, NVIDIA GPU (перевірено на RTX 5060 Ti 16 ГБ, CUDA 13.0)
+# torch / torchvision — з індексу https://download.pytorch.org/whl/cu130
+torch==2.14.1
+torchvision
+transformers==5.24.1
+peft==0.22.0
+accelerate
+bitsandbytes
+huggingface_hub
+pillow
+numpy
+pandas
+matplotlib
+scikit-learn
+opencv-python
+python-docx
+fastapi
+uvicorn
+sqlalchemy
+python-multipart
+# psycopg[binary]   # для PostgreSQL
