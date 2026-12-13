@@ -6,9 +6,11 @@
   AIDOCS_ENGINE   — vlm (за замовч.) | baseline (без GPU)
   DATABASE_URL    — рядок підключення SQLAlchemy (PostgreSQL / SQLite)
   AIDOCS_PRELOAD  — 1: завантажити модель одразу під час старту сервера
+  AIDOCS_DEMO     — 1: демо-режим (початковий довідник контрагентів, кнопка «Скинути демо»)
 """
 import datetime as dt
 import io
+import json
 import os
 import threading
 import time
@@ -24,7 +26,7 @@ from aidocs import ROOT
 from aidocs.robot import frame_quality, rectify
 from aidocs.schema import DOC_TYPES
 from aidocs.requisites import valid_iban
-from aidocs.validation import coerce, review_flags
+from aidocs.validation import checks, coerce, review_flags
 from erp.db import Counterparty, Document, DocumentItem, Session, init_db
 
 UPLOADS = ROOT / "erp" / "uploads"
@@ -32,6 +34,24 @@ UPLOADS.mkdir(parents=True, exist_ok=True)
 app = FastAPI(title="Міні-ERP + AI Docs")
 app.mount("/uploads", StaticFiles(directory=UPLOADS), name="uploads")
 init_db()
+
+DEMO = os.environ.get("AIDOCS_DEMO") == "1"
+DEMO_COUNTERPARTIES = ROOT / "erp" / "demo_counterparties.json"
+OPERATOR_OK = "operator_confirmed"      # позначки зняті оператором (поля перевірено вручну)
+
+
+def seed_directory(s):
+    """Початковий довідник контрагентів (імітація наявної ERP)."""
+    for c in json.loads(DEMO_COUNTERPARTIES.read_text(encoding="utf8")):
+        if not s.query(Counterparty).filter_by(edrpou=c["edrpou"]).first():
+            s.add(Counterparty(name=c["name"], edrpou=c["edrpou"], iban=c.get("iban"), created_by_ai=0))
+
+
+if DEMO:
+    with Session() as _s:
+        if _s.query(Counterparty).count() == 0:
+            seed_directory(_s)
+            _s.commit()
 
 _engine, _lock = None, threading.Lock()
 
@@ -116,6 +136,7 @@ def doc_to_dict(d: Document):
         "total_without_vat": d.total_without_vat, "vat": d.vat, "total": d.total,
         "review_flags": d.review_flags or [], "image": f"/uploads/{d.image_path}" if d.image_path else None,
         "ai_latency_s": d.ai_latency_s,
+        "checks": checks(d.ai_json) if isinstance(d.ai_json, dict) else [],
     }
 
 
@@ -127,7 +148,7 @@ def index():
 @app.get("/api/status")
 def status():
     return {"model_ready": model_ready(), "preload": os.environ.get("AIDOCS_PRELOAD") == "1",
-            "engine": os.environ.get("AIDOCS_ENGINE", "vlm")}
+            "engine": os.environ.get("AIDOCS_ENGINE", "vlm"), "demo": DEMO}
 
 
 @app.post("/api/robot/check")
@@ -146,7 +167,7 @@ def aidocs_recognize(file: UploadFile = File(...)):
     t0 = time.perf_counter()
     doc, info = recognize(img)
     latency = time.perf_counter() - t0
-    flags = list(info.get("review_flags", []))
+    flags = sorted(set(info.get("review_flags", [])) | set(review_flags(doc)))   # валідацію ERP виконує завжди сам
     with Session() as s:
         d = Document(doc_type=clip(doc["doc_type"], 32), number=clip(doc["number"], 64), total_without_vat=doc["total_without_vat"],
                      vat=doc["vat"], total=doc["total"], image_path=name, ai_json=doc, ai_latency_s=latency)
@@ -214,7 +235,7 @@ def update_doc(doc_id: int, p: DocPatch):
             except ValueError:
                 raise HTTPException(400, "дата має бути у форматі YYYY-MM-DD")
         if p.clear_flags:
-            d.review_flags = []
+            d.review_flags = [OPERATOR_OK]
         s.commit()
         return doc_to_dict(d)
 
@@ -225,12 +246,59 @@ def post_doc(doc_id: int):
         d = s.get(Document, doc_id)
         if not d:
             raise HTTPException(404)
-        blocking = [f for f in (d.review_flags or []) if not f.endswith("new_counterparty")]
+        if d.status == "posted":
+            raise HTTPException(409, "документ уже проведено")
+        blocking = [f for f in (d.review_flags or []) if not f.endswith("new_counterparty") and f != OPERATOR_OK]
         if blocking:
             raise HTTPException(409, f"потрібна перевірка полів: {', '.join(blocking)}")
         d.status = "posted"
         s.commit()
         return doc_to_dict(d)
+
+
+@app.post("/api/documents/{doc_id}/unpost")
+def unpost_doc(doc_id: int):
+    """Скасування проведення: документ повертається в чернетку."""
+    with Session() as s:
+        d = s.get(Document, doc_id)
+        if not d:
+            raise HTTPException(404)
+        d.status = "draft"
+        s.commit()
+        return doc_to_dict(d)
+
+
+@app.delete("/api/documents/{doc_id}")
+def delete_doc(doc_id: int):
+    """Видалення чернетки (проведений документ спершу треба розпровести)."""
+    with Session() as s:
+        d = s.get(Document, doc_id)
+        if not d:
+            raise HTTPException(404)
+        if d.status == "posted":
+            raise HTTPException(409, "проведений документ не можна видалити — спершу скасуйте проведення")
+        if d.image_path:
+            (UPLOADS / d.image_path).unlink(missing_ok=True)
+        s.delete(d)
+        s.commit()
+    return {"deleted": doc_id}
+
+
+@app.post("/api/demo/reset")
+def demo_reset():
+    """Демо-режим: очистити журнал і повернути початковий довідник контрагентів."""
+    if not DEMO:
+        raise HTTPException(403, "доступно лише в демо-режимі (AIDOCS_DEMO=1)")
+    with Session() as s:
+        for d in s.query(Document).all():
+            s.delete(d)
+        s.flush()
+        s.query(Counterparty).delete()
+        seed_directory(s)
+        s.commit()
+    for f in UPLOADS.glob("*.jpg"):
+        f.unlink(missing_ok=True)
+    return {"reset": True}
 
 
 @app.get("/api/counterparties")

@@ -125,3 +125,32 @@ def repair_prompt(prev_json, issues):
 def review_flags(doc):
     """Поля, що потребують перевірки людиною (після всіх спроб)."""
     return sorted({f.split("[")[0] for f, _ in validate(doc)})
+
+
+def checks(doc):
+    """Перелік виконаних перевірок для показу користувачеві: [{"key", "title", "ok", "detail"}].
+    Ґрунтується на validate(), тому результат завжди узгоджений із позначками review_flags."""
+    issues = validate(doc)
+    by = {}
+    for f, msg in issues:
+        by.setdefault(f.split("[")[0], []).append(msg)
+    sup, buy = doc.get("supplier") or {}, doc.get("buyer") or {}
+    vat = doc.get("vat")
+    out = []
+
+    def add(key, title, detail=""):
+        out.append({"key": key, "title": title, "ok": key not in by, "detail": "; ".join(by.get(key, [])) or detail})
+
+    add("doc_type", "Тип документа розпізнано")
+    add("number", "Номер документа присутній")
+    add("date", "Дата коректна (YYYY-MM-DD, правдоподібний рік)")
+    add("supplier.edrpou", "ЄДРПОУ/РНОКПП постачальника: контрольна сума", f"код {sup.get('edrpou')}")
+    add("buyer.edrpou", "ЄДРПОУ/РНОКПП покупця: контрольна сума", f"код {buy.get('edrpou')}")
+    if sup.get("iban") or "supplier.iban" in by:
+        add("supplier.iban", "IBAN постачальника: формат UA і контрольна сума mod 97", sup.get("iban") or "")
+    if doc.get("items"):
+        add("items", "Позиції: кількість × ціна = сума; сума позицій = сума без ПДВ")
+    add("total", "Сума без ПДВ + ПДВ = всього")
+    if vat is not None and vat > TOL or "vat" in by:
+        add("vat", "ПДВ = 20 % від суми без ПДВ")
+    return out

@@ -23,6 +23,7 @@ services:
       DATABASE_URL: postgresql+psycopg://erp:erp@db:5432/erp
       AIDOCS_ENGINE: ${AIDOCS_ENGINE:-vlm}
       AIDOCS_PRELOAD: "1"
+      AIDOCS_DEMO: "1"
       AIDOCS_ADAPTER: /app/models/lora_r16_n1200
     volumes:
       - ./models:/app/models:ro

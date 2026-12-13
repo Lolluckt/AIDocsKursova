@@ -27,12 +27,19 @@
   .kv div:nth-child(odd) { color:var(--mute) }
   #docimg { max-width:100%; border:1px solid #ddd; border-radius:6px }
   .list tr { cursor:pointer } .list tr:hover { background:#f3f6ff }
+  button.danger { background:#fde2e2; color:var(--bad) } button.small { padding:4px 10px; font-size:13px }
+  .checks { list-style:none; padding:0; margin:6px 0 0; font-size:14px }
+  .checks li { padding:3px 0; display:grid; grid-template-columns:22px 1fr; gap:4px }
+  .checks .ok { color:var(--ok); font-weight:700 } .checks .bad { color:var(--bad); font-weight:700 }
+  .checks small { color:var(--mute); grid-column:2 }
+  #dir { font-size:13px } #dir td { padding:4px 6px }
   @media (max-width: 900px) { main { grid-template-columns: 1fr } }
 </style>
 </head>
 <body>
 <header><h1>Міні-ERP</h1><span>модуль AI Docs · інтелектуальний робот для опрацювання паперових документів</span>
-  <span id="model" style="margin-left:auto"></span></header>
+  <span id="model" style="margin-left:auto"></span>
+  <button id="resetBtn" class="sec small" hidden title="Очистити журнал і повернути початковий довідник">Скинути демо</button></header>
 <main>
   <section class="card">
     <h2>Робот: зйомка документа</h2>
@@ -48,6 +55,8 @@
     <h2 style="margin-top:14px">Журнал документів</h2>
     <table class="list"><thead><tr><th>№</th><th>Тип</th><th>Номер</th><th class="num">Сума</th><th>Стан</th></tr></thead>
       <tbody id="list"></tbody></table>
+    <h2 style="margin-top:14px">Довідник контрагентів <span class="status" id="dirCount"></span></h2>
+    <table id="dir"><thead><tr><th>Назва</th><th>ЄДРПОУ / РНОКПП</th><th>Джерело</th></tr></thead><tbody id="dirList"></tbody></table>
   </section>
   <section class="card" id="detail"><h2>Чернетка документа</h2><p class="status">Ще немає розпізнаних документів.</p></section>
 </main>
@@ -58,7 +67,9 @@ const esc = x => x == null ? "" : String(x).replace(/[&<>"']/g, c => ({"&":"&amp
 const fmt = x => x == null ? "—" : Number(x).toLocaleString("uk-UA", {minimumFractionDigits:2, maximumFractionDigits:2});
 const FLAG_NAMES = { "supplier.edrpou":"ЄДРПОУ постачальника", "buyer.edrpou":"ЄДРПОУ покупця", "supplier.iban":"IBAN",
   "items":"позиції", "total":"підсумки", "vat":"ПДВ", "date":"дата", "number":"номер", "doc_type":"тип",
-  "supplier.new_counterparty":"новий контрагент (постачальник)", "buyer.new_counterparty":"новий контрагент (покупець)" };
+  "supplier.new_counterparty":"новий контрагент (постачальник)", "buyer.new_counterparty":"новий контрагент (покупець)",
+  "supplier.iban_differs_from_directory":"IBAN не збігається з довідником", "buyer.iban_differs_from_directory":"IBAN покупця не збігається з довідником" };
+const OPERATOR_OK = "operator_confirmed";
 let stream = null, autoTimer = null, busy = false, checking = false;
 
 async function startCam() {
@@ -105,7 +116,16 @@ function toggleAuto() {
 function show(d) {
   const flags = new Set(d.review_flags || []);
   const cls = k => [...flags].some(f => f.startsWith(k)) ? "flag" : "";
-  const chips = (d.review_flags||[]).map(f => `<span class="chip warn">${esc(FLAG_NAMES[f]||f)}</span>`).join("") || '<span class="chip ok">перевірку пройдено</span>';
+  const fl = d.review_flags || [];
+  const chips = fl.includes(OPERATOR_OK) ? '<span class="chip ok">поля підтверджено оператором</span>'
+    : fl.map(f => `<span class="chip warn">${esc(FLAG_NAMES[f]||f)}</span>`).join("") || '<span class="chip ok">перевірку пройдено</span>';
+  const dirLine = (side, label) => {
+    if (fl.includes(`${side}.new_counterparty`)) return `<li><span class="bad">!</span>${label}: немає в довіднику — додано як новий<small>перевірте назву й реквізити</small></li>`;
+    if (fl.includes(`${side}.iban_differs_from_directory`)) return `<li><span class="bad">✘</span>${label}: IBAN не збігається з довідником</li>`;
+    return d[side] ? `<li><span class="ok">✔</span>${label}: знайдено в довіднику за кодом<small>назва береться з довідника</small></li>` : "";
+  };
+  const checkList = (d.checks||[]).map(c => `<li><span class="${c.ok?"ok":"bad"}">${c.ok?"✔":"✘"}</span>${esc(c.title)}${c.detail?`<small>${esc(c.detail)}</small>`:""}</li>`).join("")
+    + (fl.includes(OPERATOR_OK) ? "" : dirLine("supplier", "Постачальник") + dirLine("buyer", "Покупець"));
   const rows = d.items.map(i => `<tr><td>${esc(i.line)}</td><td>${esc(i.name)}</td><td class="num">${esc(i.qty ?? "—")}</td><td>${esc(i.unit)}</td><td class="num">${fmt(i.price)}</td><td class="num">${fmt(i.amount)}</td></tr>`).join("");
   $("#detail").innerHTML = `
     <h2>Чернетка документа #${esc(d.id)} <span class="chip ${d.status==="posted"?"ok":"draft"}">${d.status==="posted"?"проведено":"чернетка"}</span></h2>
@@ -122,8 +142,12 @@ function show(d) {
       <div>${d.image ? `<img id="docimg" src="${esc(d.image)}">` : ""}</div>
     </div>
     ${rows ? `<table style="margin-top:12px"><thead><tr><th>№</th><th>Найменування</th><th class="num">К-сть</th><th>Од.</th><th class="num">Ціна</th><th class="num">Сума</th></tr></thead><tbody class="${cls("items")}">${rows}</tbody></table>` : ""}
+    <h2 style="margin-top:16px">Автоматичні перевірки результату розпізнавання</h2>
+    <ul class="checks">${checkList}</ul>
     <div class="row" style="margin-top:14px">
-      ${d.status !== "posted" ? `<button class="sec" onclick="confirmFlags(${Number(d.id)})">Поля перевірено</button><button onclick="postDoc(${Number(d.id)})">Провести</button>` : ""}
+      ${d.status !== "posted"
+        ? `<button class="sec" onclick="confirmFlags(${Number(d.id)})">Поля перевірено</button><button onclick="postDoc(${Number(d.id)})">Провести</button><button class="danger" onclick="deleteDoc(${Number(d.id)})">Видалити</button>`
+        : `<button class="sec" onclick="unpostDoc(${Number(d.id)})">Скасувати проведення</button>`}
     </div>`;
 }
 async function confirmFlags(id) {
@@ -136,7 +160,25 @@ async function postDoc(id) {
   if (!r.ok) { $("#status").textContent = (await r.json()).detail; return; }
   show(await r.json()); loadList();
 }
+async function unpostDoc(id) {
+  const r = await fetch(`/api/documents/${id}/unpost`, {method:"POST"});
+  if (!r.ok) { $("#status").textContent = (await r.json()).detail; return; }
+  show(await r.json()); loadList();
+}
+async function deleteDoc(id) {
+  if (!confirm(`Видалити чернетку #${id}?`)) return;
+  const r = await fetch(`/api/documents/${id}`, {method:"DELETE"});
+  if (!r.ok) { $("#status").textContent = (await r.json()).detail; return; }
+  $("#detail").innerHTML = '<h2>Чернетка документа</h2><p class="status">Документ видалено.</p>';
+  $("#status").textContent = `Чернетку #${id} видалено.`; loadList();
+}
+async function loadDir() {
+  const cs = await (await fetch("/api/counterparties")).json();
+  $("#dirCount").textContent = `(${cs.length})`;
+  $("#dirList").innerHTML = cs.map(c => `<tr><td>${esc(c.name)}</td><td>${esc(c.edrpou)}</td><td>${c.created_by_ai ? '<span class="chip warn">додано AI</span>' : '<span class="chip draft">довідник</span>'}</td></tr>`).join("");
+}
 async function loadList() {
+  loadDir();
   const docs = await (await fetch("/api/documents")).json();
   $("#list").innerHTML = docs.map(d => `<tr onclick="openDoc(${Number(d.id)})"><td>${esc(d.id)}</td><td>${esc(d.doc_type_name)}</td><td>${esc(d.number ?? "—")}</td><td class="num">${fmt(d.total)}</td><td>${d.status==="posted"?"✔":(d.review_flags.length?"⚠":"·")}</td></tr>`).join("");
 }
@@ -150,6 +192,7 @@ loadList();
 async function modelStatus() {
   try {
     const s = await (await fetch("/api/status")).json();
+    $("#resetBtn").hidden = !s.demo;
     if (s.model_ready) $("#model").innerHTML = '<span class="chip ok">модель готова</span>';
     else if (s.preload) $("#model").innerHTML = '<span class="chip warn">модель завантажується…</span>';
     else $("#model").innerHTML = '<span class="chip draft">модель завантажиться під час першого розпізнавання</span>';
@@ -157,6 +200,13 @@ async function modelStatus() {
   } catch (e) { setTimeout(modelStatus, 3000); }
 }
 modelStatus();
+$("#resetBtn").onclick = async () => {
+  if (!confirm("Очистити журнал і повернути початковий довідник контрагентів?")) return;
+  const r = await fetch("/api/demo/reset", {method:"POST"});
+  if (!r.ok) { $("#status").textContent = (await r.json()).detail; return; }
+  $("#detail").innerHTML = '<h2>Чернетка документа</h2><p class="status">Ще немає розпізнаних документів.</p>';
+  $("#status").textContent = "Демо скинуто."; loadList();
+};
 const qd = new URLSearchParams(location.search).get("doc"); if (qd) openDoc(qd);
 </script>
 </body>
