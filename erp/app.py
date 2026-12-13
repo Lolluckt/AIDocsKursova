@@ -9,6 +9,7 @@
   AIDOCS_DEMO     — 1: демо-режим (початковий довідник контрагентів, кнопка «Скинути демо»)
 """
 import datetime as dt
+import difflib
 import io
 import json
 import os
@@ -27,7 +28,7 @@ from aidocs.robot import frame_quality, rectify
 from aidocs.schema import DOC_TYPES
 from aidocs.requisites import valid_iban
 from aidocs.validation import checks, coerce, review_flags
-from erp.db import Counterparty, Document, DocumentItem, Session, init_db
+from erp.db import Bank, Counterparty, Document, DocumentItem, Product, Session, init_db
 
 UPLOADS = ROOT / "erp" / "uploads"
 UPLOADS.mkdir(parents=True, exist_ok=True)
@@ -36,22 +37,25 @@ app.mount("/uploads", StaticFiles(directory=UPLOADS), name="uploads")
 init_db()
 
 DEMO = os.environ.get("AIDOCS_DEMO") == "1"
-DEMO_COUNTERPARTIES = ROOT / "erp" / "demo_counterparties.json"
+DIRECTORY_SEED = ROOT / "erp" / "demo_directory.json"
 OPERATOR_OK = "operator_confirmed"      # позначки зняті оператором (поля перевірено вручну)
 
 
-def seed_directory(s):
-    """Початковий довідник контрагентів (імітація наявної ERP)."""
-    for c in json.loads(DEMO_COUNTERPARTIES.read_text(encoding="utf8")):
-        if not s.query(Counterparty).filter_by(edrpou=c["edrpou"]).first():
-            s.add(Counterparty(name=c["name"], edrpou=c["edrpou"], iban=c.get("iban"), created_by_ai=0))
+def seed_directories(s, counterparties=DEMO):
+    """Початкове наповнення довідників: банки й номенклатура — завжди (якщо порожні),
+    контрагенти — у демо-режимі (імітація наявної ERP)."""
+    data = json.loads(DIRECTORY_SEED.read_text(encoding="utf8"))
+    if s.query(Bank).count() == 0:
+        s.add_all(Bank(**b) for b in data["banks"])
+    if s.query(Product).count() == 0:
+        s.add_all(Product(**x) for x in data["products"])
+    if counterparties and s.query(Counterparty).count() == 0:
+        s.add_all(Counterparty(**c, created_by_ai=0, verified=1) for c in data["counterparties"])
 
 
-if DEMO:
-    with Session() as _s:
-        if _s.query(Counterparty).count() == 0:
-            seed_directory(_s)
-            _s.commit()
+with Session() as _s:
+    seed_directories(_s)
+    _s.commit()
 
 _engine, _lock = None, threading.Lock()
 
@@ -116,18 +120,57 @@ def upsert_counterparty(s, data, flags, key):
     iban = data.get("iban")
     iban = iban if iban and valid_iban(iban) else None
     cp = s.query(Counterparty).filter_by(edrpou=code).one_or_none()
-    if cp is None:
-        cp = Counterparty(name=clip(data.get("name") or "?", 300), edrpou=code, iban=iban, created_by_ai=1)
+    if cp is None:   # немає в довіднику: заносимо як неперевіреного і попереджаємо оператора
+        cp = Counterparty(name=clip(data.get("name") or "?", 300), edrpou=code, iban=iban, created_by_ai=1, verified=0)
         s.add(cp)
         s.flush()
         flags.append(f"{key}.new_counterparty")
-    elif iban and cp.iban and cp.iban != iban:
-        flags.append(f"{key}.iban_differs_from_directory")
+    else:
+        if not cp.verified:
+            flags.append(f"{key}.unverified_counterparty")
+        if iban and cp.iban and cp.iban != iban:
+            flags.append(f"{key}.iban_differs_from_directory")
+        elif iban and not cp.iban:
+            cp.iban = iban
     return cp.id
 
 
-def doc_to_dict(d: Document):
-    return {
+def _norm_name(x):
+    return " ".join(str(x or "").casefold().replace("’", "'").split())
+
+
+def erp_checks(s, d: Document):
+    """Звірка чернетки з довідниками ERP: контрагенти, банк за МФО з IBAN, номенклатура."""
+    fl = set(d.review_flags or [])
+    out = {"counterparties": [], "bank": None, "items": []}
+    for key, role, cp in (("supplier", "Постачальник", d.supplier), ("buyer", "Покупець", d.buyer)):
+        if cp is None:
+            continue
+        state = "new" if f"{key}.new_counterparty" in fl else ("unverified" if not cp.verified else "found")
+        out["counterparties"].append({"role": role, "key": key, "id": cp.id, "name": cp.name, "edrpou": cp.edrpou,
+                                      "state": state, "iban_differs": f"{key}.iban_differs_from_directory" in fl})
+    iban = (d.ai_json or {}).get("supplier", {}).get("iban") if isinstance(d.ai_json, dict) else None
+    if iban and valid_iban(iban):
+        bank = s.query(Bank).filter_by(mfo=iban[4:10]).one_or_none()
+        out["bank"] = {"mfo": iban[4:10], "name": bank.name if bank else None}
+    products = s.query(Product).all()
+    names = {_norm_name(p.name): p for p in products}
+    for it in d.items:
+        n = _norm_name(it.name)
+        p = names.get(n)
+        if p is None and names:
+            best = difflib.get_close_matches(n, list(names), n=1, cutoff=0.9)
+            p = names[best[0]] if best else None
+        in_range = None
+        if p and it.price is not None and p.price_min is not None:
+            in_range = p.price_min <= it.price <= p.price_max
+        out["items"].append({"line": it.line, "found": p is not None, "product": p.name if p else None,
+                             "unit_ok": (p.unit == it.unit) if p else None, "price_in_range": in_range})
+    return out
+
+
+def doc_to_dict(d: Document, s=None):
+    res = {
         "id": d.id, "doc_type": d.doc_type, "doc_type_name": DOC_TYPES.get(d.doc_type or "", "?"),
         "number": d.number, "date": d.date.isoformat() if d.date else None, "status": d.status,
         "supplier": d.supplier and {"id": d.supplier.id, "name": d.supplier.name, "edrpou": d.supplier.edrpou, "iban": d.supplier.iban},
@@ -138,11 +181,14 @@ def doc_to_dict(d: Document):
         "ai_latency_s": d.ai_latency_s,
         "checks": checks(d.ai_json) if isinstance(d.ai_json, dict) else [],
     }
+    if s is not None:
+        res["erp_checks"] = erp_checks(s, d)
+    return res
 
 
 @app.get("/", response_class=HTMLResponse)
 def index():
-    return FileResponse(ROOT / "erp" / "static" / "index.html")
+    return FileResponse(ROOT / "erp" / "static" / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/status")
@@ -184,7 +230,7 @@ def aidocs_recognize(file: UploadFile = File(...)):
         s.add(d)
         s.commit()
         s.refresh(d)
-        res = doc_to_dict(d)
+        res = doc_to_dict(d, s)
     res["robot"] = {**q.__dict__, "rectified": found}
     res["repaired"] = info.get("repaired", False)
     return res
@@ -202,7 +248,7 @@ def get_doc(doc_id: int):
         d = s.get(Document, doc_id)
         if not d:
             raise HTTPException(404)
-        return doc_to_dict(d)
+        return doc_to_dict(d, s)
 
 
 class DocPatch(BaseModel):
@@ -237,7 +283,7 @@ def update_doc(doc_id: int, p: DocPatch):
         if p.clear_flags:
             d.review_flags = [OPERATOR_OK]
         s.commit()
-        return doc_to_dict(d)
+        return doc_to_dict(d, s)
 
 
 @app.post("/api/documents/{doc_id}/post")
@@ -248,12 +294,12 @@ def post_doc(doc_id: int):
             raise HTTPException(404)
         if d.status == "posted":
             raise HTTPException(409, "документ уже проведено")
-        blocking = [f for f in (d.review_flags or []) if not f.endswith("new_counterparty") and f != OPERATOR_OK]
+        blocking = [f for f in (d.review_flags or []) if not f.endswith("_counterparty") and f != OPERATOR_OK]
         if blocking:
             raise HTTPException(409, f"потрібна перевірка полів: {', '.join(blocking)}")
         d.status = "posted"
         s.commit()
-        return doc_to_dict(d)
+        return doc_to_dict(d, s)
 
 
 @app.post("/api/documents/{doc_id}/unpost")
@@ -265,7 +311,7 @@ def unpost_doc(doc_id: int):
             raise HTTPException(404)
         d.status = "draft"
         s.commit()
-        return doc_to_dict(d)
+        return doc_to_dict(d, s)
 
 
 @app.delete("/api/documents/{doc_id}")
@@ -293,8 +339,9 @@ def demo_reset():
         for d in s.query(Document).all():
             s.delete(d)
         s.flush()
-        s.query(Counterparty).delete()
-        seed_directory(s)
+        for model in (Counterparty, Bank, Product):
+            s.query(model).delete()
+        seed_directories(s, counterparties=True)
         s.commit()
     for f in UPLOADS.glob("*.jpg"):
         f.unlink(missing_ok=True)
@@ -302,7 +349,66 @@ def demo_reset():
 
 
 @app.get("/api/counterparties")
-def counterparties():
+def counterparties(q: str = "", unverified: bool = False):
     with Session() as s:
-        return [{"id": c.id, "name": c.name, "edrpou": c.edrpou, "iban": c.iban, "created_by_ai": c.created_by_ai}
-                for c in s.query(Counterparty).order_by(Counterparty.name)]
+        banks = {b.mfo: b.name for b in s.query(Bank)}
+        qry = s.query(Counterparty)
+        if unverified:
+            qry = qry.filter(Counterparty.verified == 0)
+        out = []
+        for c in qry.order_by(Counterparty.verified, Counterparty.name):
+            if q and q.casefold() not in f"{c.name} {c.edrpou}".casefold():
+                continue
+            n_docs = s.query(Document).filter((Document.supplier_id == c.id) | (Document.buyer_id == c.id)).count()
+            out.append({"id": c.id, "name": c.name, "edrpou": c.edrpou, "iban": c.iban,
+                        "bank": banks.get(c.iban[4:10]) if c.iban else None, "address": c.address, "phone": c.phone,
+                        "created_by_ai": c.created_by_ai, "verified": c.verified, "documents": n_docs})
+        return out
+
+
+class CounterpartyPatch(BaseModel):
+    name: str | None = None
+    iban: str | None = None
+    verified: bool | None = None
+
+
+@app.put("/api/counterparties/{cp_id}")
+def update_counterparty(cp_id: int, p: CounterpartyPatch):
+    with Session() as s:
+        c = s.get(Counterparty, cp_id)
+        if not c:
+            raise HTTPException(404, "контрагента не знайдено")
+        if p.name is not None:
+            if not p.name.strip():
+                raise HTTPException(400, "назва не може бути порожньою")
+            c.name = clip(p.name.strip(), 300)
+        if p.iban is not None:
+            iban = "".join(p.iban.split()).upper()
+            if iban and not valid_iban(iban):
+                raise HTTPException(400, "IBAN не проходить перевірку контрольної суми")
+            c.iban = iban or None
+        if p.verified is not None:
+            c.verified = int(p.verified)
+        s.commit()
+        return {"id": c.id, "name": c.name, "edrpou": c.edrpou, "iban": c.iban, "verified": c.verified}
+
+
+@app.get("/api/banks")
+def banks():
+    with Session() as s:
+        return [{"mfo": b.mfo, "name": b.name} for b in s.query(Bank).order_by(Bank.name)]
+
+
+@app.get("/api/products")
+def products():
+    with Session() as s:
+        return [{"id": x.id, "name": x.name, "kind": x.kind, "unit": x.unit, "price_min": x.price_min, "price_max": x.price_max}
+                for x in s.query(Product).order_by(Product.kind, Product.name)]
+
+
+@app.get("/api/directories/summary")
+def directories_summary():
+    with Session() as s:
+        return {"counterparties": s.query(Counterparty).count(),
+                "unverified": s.query(Counterparty).filter(Counterparty.verified == 0).count(),
+                "banks": s.query(Bank).count(), "products": s.query(Product).count()}

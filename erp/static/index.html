@@ -7,58 +7,103 @@
 <style>
   :root { --bg:#f5f6f8; --card:#fff; --ink:#1d2330; --mute:#6b7280; --acc:#2453c9; --ok:#1f8a4c; --warn:#b45309; --bad:#b91c1c; }
   * { box-sizing:border-box }
+  [hidden] { display:none !important }
+  header h1 { white-space:nowrap }
+  @media (max-width: 1100px) { header .sub { display:none } }
   body { margin:0; font:15px/1.45 "Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--ink) }
-  header { background:#1d2330; color:#fff; padding:12px 20px; display:flex; gap:16px; align-items:baseline }
-  header h1 { font-size:18px; margin:0 } header span { color:#aab3c5; font-size:13px }
-  main { display:grid; grid-template-columns: 420px 1fr; gap:16px; padding:16px; max-width:1400px; margin:auto }
+  header { background:#1d2330; color:#fff; padding:0 20px; display:flex; gap:16px; align-items:center; min-height:52px }
+  header h1 { font-size:18px; margin:0 } header .sub { color:#aab3c5; font-size:13px }
+  nav.tabs { display:flex; gap:4px; margin-left:12px; align-self:stretch }
+  nav.tabs a { color:#cfd6e4; text-decoration:none; padding:0 14px; display:flex; align-items:center; border-bottom:3px solid transparent; font-size:14px }
+  nav.tabs a.active { color:#fff; border-bottom-color:#6d8ef5 }
+  .badge { background:#f59e0b; color:#1d2330; border-radius:10px; font-size:11px; font-weight:700; padding:0 6px; margin-left:6px }
+  main { padding:16px; max-width:1400px; margin:auto }
+  .grid { display:grid; grid-template-columns: 420px 1fr; gap:16px }
   .card { background:var(--card); border-radius:10px; padding:14px; box-shadow:0 1px 3px rgba(0,0,0,.08) }
   h2 { font-size:15px; margin:0 0 10px }
-  video, #preview { width:100%; border-radius:8px; background:#111; aspect-ratio:3/4; object-fit:cover }
+  video { width:100%; border-radius:8px; background:#111; aspect-ratio:3/4; object-fit:cover }
   button { font:inherit; border:0; border-radius:7px; padding:8px 14px; cursor:pointer; background:var(--acc); color:#fff }
   button.sec { background:#e5e7eb; color:var(--ink) } button:disabled { opacity:.5; cursor:default }
-  .row { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0 }
+  button.danger { background:#fde2e2; color:var(--bad) } button.small { padding:4px 10px; font-size:13px }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0; align-items:center }
   .status { font-size:13px; color:var(--mute); min-height:20px }
   table { width:100%; border-collapse:collapse; font-size:14px }
   th, td { text-align:left; padding:6px 8px; border-bottom:1px solid #eceef2; vertical-align:top }
   th { color:var(--mute); font-weight:600 } td.num { text-align:right; font-variant-numeric:tabular-nums }
-  .flag { background:#fff4e5; } .chip { display:inline-block; font-size:12px; padding:1px 8px; border-radius:20px; margin:2px }
+  .flag { background:#fff4e5; } .chip { display:inline-block; font-size:12px; padding:1px 8px; border-radius:20px; margin:2px; white-space:nowrap }
   .chip.warn { background:#fde8c8; color:var(--warn) } .chip.ok { background:#d8f3e3; color:var(--ok) } .chip.draft { background:#e5e7eb }
+  .chip.bad { background:#fde2e2; color:var(--bad) }
   .kv { display:grid; grid-template-columns: 170px 1fr; gap:4px 10px; font-size:14px }
   .kv div:nth-child(odd) { color:var(--mute) }
   #docimg { max-width:100%; border:1px solid #ddd; border-radius:6px }
   .list tr { cursor:pointer } .list tr:hover { background:#f3f6ff }
-  button.danger { background:#fde2e2; color:var(--bad) } button.small { padding:4px 10px; font-size:13px }
   .checks { list-style:none; padding:0; margin:6px 0 0; font-size:14px }
   .checks li { padding:3px 0; display:grid; grid-template-columns:22px 1fr; gap:4px }
-  .checks .ok { color:var(--ok); font-weight:700 } .checks .bad { color:var(--bad); font-weight:700 }
+  .checks .ok { color:var(--ok); font-weight:700 } .checks .bad { color:var(--bad); font-weight:700 } .checks .warn { color:var(--warn); font-weight:700 }
   .checks small { color:var(--mute); grid-column:2 }
-  #dir { font-size:13px } #dir td { padding:4px 6px }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr } }
+  .alert { background:#fff7e6; border:1px solid #f5c26b; border-left:5px solid #f59e0b; border-radius:8px; padding:10px 12px; margin:8px 0; font-size:14px }
+  .alert b { color:#92400e } .alert .row { margin:6px 0 0 }
+  #toast { position:fixed; right:20px; top:64px; max-width:420px; z-index:10; display:none }
+  .subtabs { display:flex; gap:6px; margin-bottom:12px }
+  .subtabs button { background:#eef1f6; color:var(--ink) } .subtabs button.active { background:var(--acc); color:#fff }
+  input[type=search] { font:inherit; padding:6px 10px; border:1px solid #d5d9e1; border-radius:7px; min-width:280px }
+  tr.unverified { background:#fffaf0 }
+  td small { color:var(--mute) }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr } }
 </style>
 </head>
 <body>
-<header><h1>Міні-ERP</h1><span>модуль AI Docs · інтелектуальний робот для опрацювання паперових документів</span>
+<header>
+  <h1>Міні-ERP</h1>
+  <nav class="tabs"><a href="#docs" id="tabDocs">Документи</a><a href="#dirs" id="tabDirs">Довідники<span class="badge" id="unvBadge" hidden></span></a></nav>
+  <span class="sub">модуль AI Docs · інтелектуальний робот для опрацювання паперових документів</span>
   <span id="model" style="margin-left:auto"></span>
-  <button id="resetBtn" class="sec small" hidden title="Очистити журнал і повернути початковий довідник">Скинути демо</button></header>
+  <button id="resetBtn" class="sec small" hidden title="Очистити журнал і повернути початкові довідники">Скинути демо</button>
+</header>
+<div id="toast" class="alert"></div>
 <main>
-  <section class="card">
-    <h2>Робот: зйомка документа</h2>
-    <video id="video" autoplay playsinline muted></video>
-    <div class="row">
-      <button id="camBtn" class="sec">Увімкнути камеру</button>
-      <button id="autoBtn" class="sec" disabled>Автозйомка</button>
-      <button id="shotBtn" disabled>Сфотографувати</button>
-      <label class="sec" style="padding:8px 14px;background:#e5e7eb;border-radius:7px;cursor:pointer">
-        Файл… <input id="file" type="file" accept="image/*" capture="environment" hidden></label>
+  <div id="viewDocs" class="grid">
+    <section class="card">
+      <h2>Робот: зйомка документа</h2>
+      <video id="video" autoplay playsinline muted></video>
+      <div class="row">
+        <button id="camBtn" class="sec">Увімкнути камеру</button>
+        <button id="autoBtn" class="sec" disabled>Автозйомка</button>
+        <button id="shotBtn" disabled>Сфотографувати</button>
+        <label class="sec" style="padding:8px 14px;background:#e5e7eb;border-radius:7px;cursor:pointer">
+          Файл… <input id="file" type="file" accept="image/*" capture="environment" hidden></label>
+      </div>
+      <div class="status" id="status">Покладіть документ у кадр або виберіть файл.</div>
+      <h2 style="margin-top:14px">Журнал документів</h2>
+      <table class="list"><thead><tr><th>№</th><th>Тип</th><th>Номер</th><th class="num">Сума</th><th>Стан</th></tr></thead>
+        <tbody id="list"></tbody></table>
+    </section>
+    <section class="card" id="detail"><h2>Чернетка документа</h2><p class="status">Ще немає розпізнаних документів.</p></section>
+  </div>
+
+  <div id="viewDirs" class="card" hidden>
+    <div class="subtabs">
+      <button data-sub="cp" class="active">Контрагенти <span id="cntCp"></span></button>
+      <button data-sub="banks">Банки <span id="cntBanks"></span></button>
+      <button data-sub="products">Номенклатура <span id="cntProducts"></span></button>
     </div>
-    <div class="status" id="status">Покладіть документ у кадр або виберіть файл.</div>
-    <h2 style="margin-top:14px">Журнал документів</h2>
-    <table class="list"><thead><tr><th>№</th><th>Тип</th><th>Номер</th><th class="num">Сума</th><th>Стан</th></tr></thead>
-      <tbody id="list"></tbody></table>
-    <h2 style="margin-top:14px">Довідник контрагентів <span class="status" id="dirCount"></span></h2>
-    <table id="dir"><thead><tr><th>Назва</th><th>ЄДРПОУ / РНОКПП</th><th>Джерело</th></tr></thead><tbody id="dirList"></tbody></table>
-  </section>
-  <section class="card" id="detail"><h2>Чернетка документа</h2><p class="status">Ще немає розпізнаних документів.</p></section>
+    <div id="subCp">
+      <div class="row">
+        <input type="search" id="cpSearch" placeholder="Пошук за назвою або кодом…">
+        <label><input type="checkbox" id="cpUnv"> лише неперевірені</label>
+        <span class="status" id="cpInfo"></span>
+      </div>
+      <table><thead><tr><th>Назва</th><th>ЄДРПОУ / РНОКПП</th><th>IBAN / банк</th><th>Адреса, телефон</th><th class="num">Док.</th><th>Статус</th><th></th></tr></thead>
+        <tbody id="cpList"></tbody></table>
+    </div>
+    <div id="subBanks" hidden>
+      <table><thead><tr><th>МФО</th><th>Банк</th></tr></thead><tbody id="bankList"></tbody></table>
+    </div>
+    <div id="subProducts" hidden>
+      <table><thead><tr><th>Найменування</th><th>Тип</th><th>Од.</th><th class="num">Ціна від</th><th class="num">Ціна до</th></tr></thead>
+        <tbody id="prodList"></tbody></table>
+    </div>
+  </div>
 </main>
 <script>
 const $ = s => document.querySelector(s);
@@ -68,10 +113,32 @@ const fmt = x => x == null ? "—" : Number(x).toLocaleString("uk-UA", {minimumF
 const FLAG_NAMES = { "supplier.edrpou":"ЄДРПОУ постачальника", "buyer.edrpou":"ЄДРПОУ покупця", "supplier.iban":"IBAN",
   "items":"позиції", "total":"підсумки", "vat":"ПДВ", "date":"дата", "number":"номер", "doc_type":"тип",
   "supplier.new_counterparty":"новий контрагент (постачальник)", "buyer.new_counterparty":"новий контрагент (покупець)",
+  "supplier.unverified_counterparty":"постачальник не перевірений", "buyer.unverified_counterparty":"покупець не перевірений",
   "supplier.iban_differs_from_directory":"IBAN не збігається з довідником", "buyer.iban_differs_from_directory":"IBAN покупця не збігається з довідником" };
 const OPERATOR_OK = "operator_confirmed";
 let stream = null, autoTimer = null, busy = false, checking = false;
 
+async function api(url, opts) {
+  const r = await fetch(url, opts);
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.detail || r.statusText);
+  return body;
+}
+
+// ---------------------------------------------------------------- вкладки
+function route() {
+  const dirs = location.hash.startsWith("#dirs");
+  $("#viewDocs").hidden = dirs; $("#viewDirs").hidden = !dirs;
+  $("#tabDocs").classList.toggle("active", !dirs); $("#tabDirs").classList.toggle("active", dirs);
+  if (dirs) loadDirs();
+}
+window.addEventListener("hashchange", route);
+function openDirectory(code) {
+  $("#cpSearch").value = code || ""; $("#cpUnv").checked = !code;
+  showSub("cp"); location.hash = "#dirs"; route();
+}
+
+// ---------------------------------------------------------------- робот і розпізнавання
 async function startCam() {
   try {
     stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment", width:{ideal:1920}, height:{ideal:1080}}});
@@ -86,15 +153,25 @@ function frameBlob() {
 }
 async function post(url, blob) {
   const fd = new FormData(); fd.append("file", blob, "frame.jpg");
-  const r = await fetch(url, {method:"POST", body:fd}); if (!r.ok) throw new Error(await r.text()); return r.json();
+  return api(url, {method:"POST", body:fd});
 }
 async function recognize(blob) {
   if (busy) return; busy = true;
   $("#status").textContent = "Розпізнавання… (VLM + валідація)";
-  try { const d = await post("/api/aidocs/recognize", blob); show(d); loadList();
-        $("#status").textContent = `Готово за ${d.ai_latency_s.toFixed(1)} с` + (d.repaired ? " (виправлено після валідації)" : ""); }
-  catch (e) { $("#status").textContent = "Помилка: " + e.message; }
+  try {
+    const d = await post("/api/aidocs/recognize", blob); show(d); loadList();
+    $("#status").textContent = `Готово за ${d.ai_latency_s.toFixed(1)} с` + (d.repaired ? " (виправлено після валідації)" : "");
+    const fresh = (d.erp_checks?.counterparties || []).filter(c => c.state === "new");
+    if (fresh.length) toast(`<b>Нові контрагенти додано до довідника</b><br>` +
+      fresh.map(c => `${esc(c.role)}: ${esc(c.name)} (${esc(c.edrpou)})`).join("<br>") +
+      `<div class="row"><button class="small" onclick="openDirectory('')">Перевірити в довіднику</button></div>`);
+  } catch (e) { $("#status").textContent = "Помилка: " + e.message; }
   busy = false;
+}
+let toastTimer = null;
+function toast(html) {
+  $("#toast").innerHTML = html; $("#toast").style.display = "block";
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $("#toast").style.display = "none", 9000);
 }
 // Автозйомка: робот перевіряє кадри і фотографує, коли документ стабільно в кадрі й різкий
 let okCount = 0;
@@ -113,22 +190,52 @@ function toggleAuto() {
   if (autoTimer) { clearInterval(autoTimer); autoTimer = null; $("#autoBtn").textContent = "Автозйомка"; }
   else { autoTimer = setInterval(autoLoop, 700); $("#autoBtn").textContent = "Зупинити"; }
 }
+
+// ---------------------------------------------------------------- чернетка
+function erpSection(d) {
+  const e = d.erp_checks; if (!e) return { alerts:"", list:"" };
+  let alerts = "", list = "";
+  for (const c of e.counterparties) {
+    if (c.state === "new") {
+      alerts += `<div class="alert">⚠ <b>${esc(c.role)} не знайдений у довіднику контрагентів.</b><br>
+        «${esc(c.name)}», код ${esc(c.edrpou)} — автоматично доданий до довідника зі статусом <b>«не перевірено»</b>.
+        Звірте назву та реквізити з документом.
+        <div class="row"><button class="small sec" onclick="openDirectory('${esc(c.edrpou)}')">Відкрити в довіднику</button>
+        <button class="small" onclick="verifyCp(${Number(c.id)}, ${Number(d.id)})">Реквізити правильні — підтвердити</button></div></div>`;
+      list += `<li><span class="warn">!</span>${esc(c.role)}: не знайдено в довіднику — додано як нового<small>${esc(c.name)} · ${esc(c.edrpou)}</small></li>`;
+    } else if (c.state === "unverified") {
+      alerts += `<div class="alert">⚠ <b>${esc(c.role)} «${esc(c.name)}»</b> був доданий автоматично раніше і ще не перевірений оператором.
+        <div class="row"><button class="small sec" onclick="openDirectory('${esc(c.edrpou)}')">Відкрити в довіднику</button>
+        <button class="small" onclick="verifyCp(${Number(c.id)}, ${Number(d.id)})">Підтвердити</button></div></div>`;
+      list += `<li><span class="warn">!</span>${esc(c.role)}: є в довіднику, але не перевірений<small>${esc(c.name)} · ${esc(c.edrpou)}</small></li>`;
+    } else {
+      list += `<li><span class="ok">✔</span>${esc(c.role)}: знайдено в довіднику за кодом ${esc(c.edrpou)}<small>назва береться з довідника: ${esc(c.name)}</small></li>`;
+    }
+    if (c.iban_differs) list += `<li><span class="bad">✘</span>${esc(c.role)}: IBAN у документі не збігається з довідником</li>`;
+  }
+  if (e.bank) list += e.bank.name
+    ? `<li><span class="ok">✔</span>Банк за МФО ${esc(e.bank.mfo)} з IBAN знайдено в довіднику банків<small>${esc(e.bank.name)}</small></li>`
+    : `<li><span class="warn">!</span>МФО ${esc(e.bank.mfo)} з IBAN відсутній у довіднику банків</li>`;
+  if (e.items.length) {
+    const found = e.items.filter(i => i.found).length;
+    list += `<li><span class="${found === e.items.length ? "ok" : "warn"}">${found === e.items.length ? "✔" : "!"}</span>Номенклатура: знайдено ${found} з ${e.items.length} позицій` +
+      e.items.filter(i => !i.found || i.unit_ok === false || i.price_in_range === false).map(i =>
+        `<small>позиція ${i.line}: ${!i.found ? "немає в номенклатурі" : (i.unit_ok === false ? "одиниця виміру відрізняється від довідника" : "ціна поза типовим діапазоном")}</small>`).join("") + `</li>`;
+  }
+  return { alerts, list };
+}
 function show(d) {
   const flags = new Set(d.review_flags || []);
-  const cls = k => [...flags].some(f => f.startsWith(k)) ? "flag" : "";
+  const cls = k => [...flags].some(f => f.startsWith(k) && !f.endsWith("counterparty")) ? "flag" : "";
   const fl = d.review_flags || [];
   const chips = fl.includes(OPERATOR_OK) ? '<span class="chip ok">поля підтверджено оператором</span>'
     : fl.map(f => `<span class="chip warn">${esc(FLAG_NAMES[f]||f)}</span>`).join("") || '<span class="chip ok">перевірку пройдено</span>';
-  const dirLine = (side, label) => {
-    if (fl.includes(`${side}.new_counterparty`)) return `<li><span class="bad">!</span>${label}: немає в довіднику — додано як новий<small>перевірте назву й реквізити</small></li>`;
-    if (fl.includes(`${side}.iban_differs_from_directory`)) return `<li><span class="bad">✘</span>${label}: IBAN не збігається з довідником</li>`;
-    return d[side] ? `<li><span class="ok">✔</span>${label}: знайдено в довіднику за кодом<small>назва береться з довідника</small></li>` : "";
-  };
-  const checkList = (d.checks||[]).map(c => `<li><span class="${c.ok?"ok":"bad"}">${c.ok?"✔":"✘"}</span>${esc(c.title)}${c.detail?`<small>${esc(c.detail)}</small>`:""}</li>`).join("")
-    + (fl.includes(OPERATOR_OK) ? "" : dirLine("supplier", "Постачальник") + dirLine("buyer", "Покупець"));
+  const checkList = (d.checks||[]).map(c => `<li><span class="${c.ok?"ok":"bad"}">${c.ok?"✔":"✘"}</span>${esc(c.title)}${c.detail?`<small>${esc(c.detail)}</small>`:""}</li>`).join("");
+  const erp = erpSection(d);
   const rows = d.items.map(i => `<tr><td>${esc(i.line)}</td><td>${esc(i.name)}</td><td class="num">${esc(i.qty ?? "—")}</td><td>${esc(i.unit)}</td><td class="num">${fmt(i.price)}</td><td class="num">${fmt(i.amount)}</td></tr>`).join("");
   $("#detail").innerHTML = `
     <h2>Чернетка документа #${esc(d.id)} <span class="chip ${d.status==="posted"?"ok":"draft"}">${d.status==="posted"?"проведено":"чернетка"}</span></h2>
+    ${erp.alerts}
     <div class="row">${chips}</div>
     <div style="display:grid;grid-template-columns:1fr 260px;gap:14px">
       <div class="kv">
@@ -142,56 +249,98 @@ function show(d) {
       <div>${d.image ? `<img id="docimg" src="${esc(d.image)}">` : ""}</div>
     </div>
     ${rows ? `<table style="margin-top:12px"><thead><tr><th>№</th><th>Найменування</th><th class="num">К-сть</th><th>Од.</th><th class="num">Ціна</th><th class="num">Сума</th></tr></thead><tbody class="${cls("items")}">${rows}</tbody></table>` : ""}
-    <h2 style="margin-top:16px">Автоматичні перевірки результату розпізнавання</h2>
-    <ul class="checks">${checkList}</ul>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px">
+      <div><h2>Автоматичні перевірки реквізитів</h2><ul class="checks">${checkList}</ul></div>
+      <div><h2>Звірка з довідниками ERP</h2><ul class="checks">${erp.list}</ul></div>
+    </div>
     <div class="row" style="margin-top:14px">
       ${d.status !== "posted"
         ? `<button class="sec" onclick="confirmFlags(${Number(d.id)})">Поля перевірено</button><button onclick="postDoc(${Number(d.id)})">Провести</button><button class="danger" onclick="deleteDoc(${Number(d.id)})">Видалити</button>`
         : `<button class="sec" onclick="unpostDoc(${Number(d.id)})">Скасувати проведення</button>`}
     </div>`;
 }
-async function confirmFlags(id) {
-  const r = await fetch(`/api/documents/${id}`, {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify({clear_flags:true})});
-  if (!r.ok) { $("#status").textContent = (await r.json()).detail; return; }
-  show(await r.json()); loadList();
+async function docAction(fn) {
+  try { const d = await fn(); show(d); loadList(); }
+  catch (e) { $("#status").textContent = e.message; }
 }
-async function postDoc(id) {
-  const r = await fetch(`/api/documents/${id}/post`, {method:"POST"});
-  if (!r.ok) { $("#status").textContent = (await r.json()).detail; return; }
-  show(await r.json()); loadList();
-}
-async function unpostDoc(id) {
-  const r = await fetch(`/api/documents/${id}/unpost`, {method:"POST"});
-  if (!r.ok) { $("#status").textContent = (await r.json()).detail; return; }
-  show(await r.json()); loadList();
-}
+const confirmFlags = id => docAction(() => api(`/api/documents/${id}`, {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify({clear_flags:true})}));
+const postDoc = id => docAction(() => api(`/api/documents/${id}/post`, {method:"POST"}));
+const unpostDoc = id => docAction(() => api(`/api/documents/${id}/unpost`, {method:"POST"}));
 async function deleteDoc(id) {
   if (!confirm(`Видалити чернетку #${id}?`)) return;
-  const r = await fetch(`/api/documents/${id}`, {method:"DELETE"});
-  if (!r.ok) { $("#status").textContent = (await r.json()).detail; return; }
-  $("#detail").innerHTML = '<h2>Чернетка документа</h2><p class="status">Документ видалено.</p>';
-  $("#status").textContent = `Чернетку #${id} видалено.`; loadList();
+  try {
+    await api(`/api/documents/${id}`, {method:"DELETE"});
+    $("#detail").innerHTML = '<h2>Чернетка документа</h2><p class="status">Документ видалено.</p>';
+    $("#status").textContent = `Чернетку #${id} видалено.`; loadList();
+  } catch (e) { $("#status").textContent = e.message; }
 }
-async function loadDir() {
-  const cs = await (await fetch("/api/counterparties")).json();
-  $("#dirCount").textContent = `(${cs.length})`;
-  $("#dirList").innerHTML = cs.map(c => `<tr><td>${esc(c.name)}</td><td>${esc(c.edrpou)}</td><td>${c.created_by_ai ? '<span class="chip warn">додано AI</span>' : '<span class="chip draft">довідник</span>'}</td></tr>`).join("");
+async function verifyCp(cpId, docId) {
+  try {
+    await api(`/api/counterparties/${cpId}`, {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify({verified:true})});
+    if (docId) openDoc(docId); loadSummary();
+    if (!$("#viewDirs").hidden) loadDirs();
+  } catch (e) { alert(e.message); }
 }
 async function loadList() {
-  loadDir();
-  const docs = await (await fetch("/api/documents")).json();
-  $("#list").innerHTML = docs.map(d => `<tr onclick="openDoc(${Number(d.id)})"><td>${esc(d.id)}</td><td>${esc(d.doc_type_name)}</td><td>${esc(d.number ?? "—")}</td><td class="num">${fmt(d.total)}</td><td>${d.status==="posted"?"✔":(d.review_flags.length?"⚠":"·")}</td></tr>`).join("");
+  loadSummary();
+  const docs = await api("/api/documents");
+  $("#list").innerHTML = docs.map(d => `<tr onclick="openDoc(${Number(d.id)})"><td>${esc(d.id)}</td><td>${esc(d.doc_type_name)}</td><td>${esc(d.number ?? "—")}</td><td class="num">${fmt(d.total)}</td><td>${d.status==="posted"?"✔":(d.review_flags.filter(f=>f!==OPERATOR_OK).length?"⚠":"·")}</td></tr>`).join("");
 }
 async function openDoc(id) {
-  const r = await fetch(`/api/documents/${encodeURIComponent(id)}`);
-  if (r.ok) show(await r.json());
+  try { show(await api(`/api/documents/${encodeURIComponent(id)}`)); } catch (e) {}
 }
+
+// ---------------------------------------------------------------- довідники
+async function loadSummary() {
+  const s = await api("/api/directories/summary");
+  $("#unvBadge").hidden = !s.unverified; $("#unvBadge").textContent = s.unverified;
+  $("#unvBadge").title = `неперевірених контрагентів: ${s.unverified}`;
+  $("#cntCp").textContent = `(${s.counterparties})`; $("#cntBanks").textContent = `(${s.banks})`; $("#cntProducts").textContent = `(${s.products})`;
+}
+function showSub(name) {
+  document.querySelectorAll(".subtabs button").forEach(b => b.classList.toggle("active", b.dataset.sub === name));
+  $("#subCp").hidden = name !== "cp"; $("#subBanks").hidden = name !== "banks"; $("#subProducts").hidden = name !== "products";
+}
+document.querySelectorAll(".subtabs button").forEach(b => b.onclick = () => showSub(b.dataset.sub));
+async function loadDirs() {
+  loadSummary();
+  const q = encodeURIComponent($("#cpSearch").value.trim());
+  const cps = await api(`/api/counterparties?q=${q}&unverified=${$("#cpUnv").checked}`);
+  $("#cpInfo").textContent = `показано: ${cps.length}`;
+  $("#cpList").innerHTML = cps.map(c => `<tr class="${c.verified ? "" : "unverified"}">
+      <td>${esc(c.name)}</td><td>${esc(c.edrpou)}</td>
+      <td>${c.iban ? `${esc(c.iban)}<br><small>${esc(c.bank || "банк не знайдено в довіднику")}</small>` : "—"}</td>
+      <td>${esc(c.address || "—")}${c.phone ? `<br><small>${esc(c.phone)}</small>` : ""}</td>
+      <td class="num">${esc(c.documents)}</td>
+      <td>${c.verified ? (c.created_by_ai ? '<span class="chip ok">додано AI, перевірено</span>' : '<span class="chip draft">довідник</span>')
+                       : '<span class="chip warn">додано AI — не перевірено</span>'}</td>
+      <td style="white-space:nowrap">${c.verified ? "" : `<button class="small" onclick="verifyCp(${Number(c.id)})">Підтвердити</button> `}
+        <button class="small sec" onclick="editCp(${Number(c.id)}, this)">Змінити</button></td></tr>`).join("")
+    || '<tr><td colspan="7" class="status">Нічого не знайдено.</td></tr>';
+  const banks = await api("/api/banks");
+  $("#bankList").innerHTML = banks.map(b => `<tr><td>${esc(b.mfo)}</td><td>${esc(b.name)}</td></tr>`).join("");
+  const prods = await api("/api/products");
+  $("#prodList").innerHTML = prods.map(p => `<tr><td>${esc(p.name)}</td><td>${esc(p.kind)}</td><td>${esc(p.unit)}</td><td class="num">${fmt(p.price_min)}</td><td class="num">${fmt(p.price_max)}</td></tr>`).join("");
+}
+async function editCp(id, btn) {
+  const tr = btn.closest("tr"), name = tr.children[0].textContent, iban = tr.children[2].childNodes[0]?.textContent || "";
+  const newName = prompt("Назва контрагента:", name); if (newName === null) return;
+  const newIban = prompt("IBAN (порожньо — без IBAN):", iban === "—" ? "" : iban); if (newIban === null) return;
+  try {
+    await api(`/api/counterparties/${id}`, {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify({name:newName, iban:newIban, verified:true})});
+    loadDirs();
+  } catch (e) { alert(e.message); }
+}
+let searchTimer = null;
+$("#cpSearch").oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadDirs, 250); };
+$("#cpUnv").onchange = loadDirs;
+
+// ---------------------------------------------------------------- старт
 $("#camBtn").onclick = startCam; $("#shotBtn").onclick = async () => recognize(await frameBlob());
-$("#autoBtn").onclick = toggleAuto; $("#file").onchange = e => e.target.files[0] && recognize(e.target.files[0]);
-loadList();
+$("#autoBtn").onclick = toggleAuto; $("#file").onchange = e => { e.target.files[0] && recognize(e.target.files[0]); e.target.value = ""; };
 async function modelStatus() {
   try {
-    const s = await (await fetch("/api/status")).json();
+    const s = await api("/api/status");
     $("#resetBtn").hidden = !s.demo;
     if (s.model_ready) $("#model").innerHTML = '<span class="chip ok">модель готова</span>';
     else if (s.preload) $("#model").innerHTML = '<span class="chip warn">модель завантажується…</span>';
@@ -199,14 +348,15 @@ async function modelStatus() {
     if (!s.model_ready) setTimeout(modelStatus, 3000);
   } catch (e) { setTimeout(modelStatus, 3000); }
 }
-modelStatus();
 $("#resetBtn").onclick = async () => {
-  if (!confirm("Очистити журнал і повернути початковий довідник контрагентів?")) return;
-  const r = await fetch("/api/demo/reset", {method:"POST"});
-  if (!r.ok) { $("#status").textContent = (await r.json()).detail; return; }
-  $("#detail").innerHTML = '<h2>Чернетка документа</h2><p class="status">Ще немає розпізнаних документів.</p>';
-  $("#status").textContent = "Демо скинуто."; loadList();
+  if (!confirm("Очистити журнал і повернути початкові довідники?")) return;
+  try {
+    await api("/api/demo/reset", {method:"POST"});
+    $("#detail").innerHTML = '<h2>Чернетка документа</h2><p class="status">Ще немає розпізнаних документів.</p>';
+    $("#status").textContent = "Демо скинуто."; loadList(); if (!$("#viewDirs").hidden) loadDirs();
+  } catch (e) { $("#status").textContent = e.message; }
 };
+modelStatus(); loadList(); route();
 const qd = new URLSearchParams(location.search).get("doc"); if (qd) openDoc(qd);
 </script>
 </body>

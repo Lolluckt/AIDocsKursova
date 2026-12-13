@@ -4,7 +4,7 @@
 import datetime as dt
 import os
 
-from sqlalchemy import JSON, Date, DateTime, Float, ForeignKey, Integer, String, create_engine
+from sqlalchemy import JSON, Date, DateTime, Float, ForeignKey, Integer, String, create_engine, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
 from aidocs import ROOT
@@ -24,7 +24,28 @@ class Counterparty(Base):
     name: Mapped[str] = mapped_column(String(300))
     edrpou: Mapped[str] = mapped_column(String(10), unique=True, index=True)
     iban: Mapped[str | None] = mapped_column(String(34), nullable=True)
-    created_by_ai: Mapped[int] = mapped_column(Integer, default=0)
+    created_by_ai: Mapped[int] = mapped_column(Integer, default=0)      # 1 — додано автоматично під час розпізнавання
+    verified: Mapped[int] = mapped_column(Integer, default=1)           # 0 — потребує перевірки оператором
+    address: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    phone: Mapped[str | None] = mapped_column(String(40), nullable=True)
+
+
+class Bank(Base):
+    __tablename__ = "banks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    mfo: Mapped[str] = mapped_column(String(6), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(200))
+
+
+class Product(Base):
+    """Номенклатура: товари та послуги."""
+    __tablename__ = "products"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(300), index=True)
+    kind: Mapped[str] = mapped_column(String(16))            # товар | послуга
+    unit: Mapped[str | None] = mapped_column(String(16))
+    price_min: Mapped[float | None] = mapped_column(Float)
+    price_max: Mapped[float | None] = mapped_column(Float)
 
 
 class Document(Base):
@@ -61,5 +82,18 @@ class DocumentItem(Base):
     amount: Mapped[float | None] = mapped_column(Float)
 
 
+# стовпці, додані після першої версії схеми: (таблиця, стовпець, SQL-тип і значення за замовчуванням)
+_NEW_COLUMNS = [
+    ("counterparties", "verified", "INTEGER DEFAULT 1"),
+    ("counterparties", "address", "VARCHAR(300)"),
+    ("counterparties", "phone", "VARCHAR(40)"),
+]
+
+
 def init_db():
     Base.metadata.create_all(engine)
+    cols = {t: {c["name"] for c in inspect(engine).get_columns(t)} for t in {t for t, _, _ in _NEW_COLUMNS}}
+    with engine.begin() as con:   # проста міграція наявної бази (SQLite / PostgreSQL)
+        for table, col, ddl in _NEW_COLUMNS:
+            if col not in cols[table]:
+                con.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}"))
